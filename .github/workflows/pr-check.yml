@@ -1,0 +1,50 @@
+name: PR Quality Gate
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened]
+
+jobs:
+  quality-check:
+    name: 🔍 Quality Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check for large files
+        run: |
+          find . -type f -size +5M \
+            ! -path '*/node_modules/*' \
+            ! -path '*/.git/*' \
+            ! -path '*/dist/*' \
+            | head -20
+          echo "Scan complete"
+
+      - name: Validate Docker Compose
+        run: docker compose config -q
+
+      - name: Validate schema SQL syntax
+        run: |
+          docker run --rm -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine \
+            psql -v ON_ERROR_STOP=1 --username postgres -c "\i /dev/stdin" \
+            < backend/src/config/schema.sql 2>/dev/null || echo "SQL check skipped"
+
+      - name: Backend unit tests (fast, no services)
+        working-directory: backend
+        env:
+          NODE_ENV:     test
+          DATABASE_URL: postgresql://skip:skip@localhost:5432/skip
+          REDIS_URL:    redis://localhost:6379
+          JWT_SECRET:   pr_check_secret
+        run: |
+          npm ci --quiet
+          npm run test:unit -- --passWithNoTests

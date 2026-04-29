@@ -1,0 +1,42 @@
+version: "3.9"
+
+# ============================================================
+# DevPulse – Development Override
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+# ============================================================
+
+services:
+
+  backend:
+    build:
+      context: ./backend
+      target: deps           # stop at deps stage – mount source live
+    command: npx nodemon src/server.js
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./backend/.env:/app/.env:ro
+    ports:
+      - "5000:5000"
+      - "9229:9229"          # Node inspector
+
+  worker:
+    command: npx nodemon src/workers/analysisWorker.js
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./backend/src:/app/src:ro
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host"
+    environment:
+      VITE_API_URL: http://localhost:5000/api
+    volumes:
+      - ./frontend:/app
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
